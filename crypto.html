@@ -1,0 +1,514 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AES Шифрование/Дешифрование</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/crypto-js/4.1.1/crypto-js.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/crypto-js/4.1.1/aes.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/crypto-js/4.1.1/pad-pkcs7.min.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+        
+        body {
+            background: linear-gradient(135deg, #1a237e 0%, #4a148c 100%);
+            color: #fff;
+            min-height: 100vh;
+            padding: 20px;
+        }
+        
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+            padding: 20px;
+        }
+        
+        header {
+            text-align: center;
+            margin-bottom: 30px;
+            padding-bottom: 20px;
+            border-bottom: 2px solid rgba(255, 255, 255, 0.1);
+        }
+        
+        h1 {
+            font-size: 2.5rem;
+            margin-bottom: 10px;
+            background: linear-gradient(to right, #00b4db, #0083b0);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            text-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
+        }
+        
+        .subtitle {
+            color: #bbbbbb;
+            font-size: 1.1rem;
+        }
+        
+        .main-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            grid-template-rows: auto auto;
+            gap: 25px;
+            height: calc(100vh - 180px);
+        }
+        
+        .panel {
+            background: rgba(255, 255, 255, 0.08);
+            border-radius: 15px;
+            padding: 25px;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.2);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            display: flex;
+            flex-direction: column;
+        }
+        
+        .panel-title {
+            display: flex;
+            align-items: center;
+            margin-bottom: 20px;
+            padding-bottom: 15px;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+        }
+        
+        .panel-title h2 {
+            font-size: 1.5rem;
+            margin-left: 10px;
+        }
+        
+        .icon {
+            font-size: 1.8rem;
+        }
+        
+        .input-panel .icon {
+            color: #4caf50;
+        }
+        
+        .output-panel .icon {
+            color: #2196f3;
+        }
+        
+        textarea {
+            width: 100%;
+            flex-grow: 1;
+            background: rgba(0, 0, 0, 0.2);
+            border: 2px solid rgba(255, 255, 255, 0.1);
+            border-radius: 10px;
+            padding: 15px;
+            color: #fff;
+            font-size: 1rem;
+            resize: none;
+            transition: all 0.3s;
+            font-family: 'Courier New', monospace;
+        }
+        
+        textarea:focus {
+            outline: none;
+            border-color: #2196f3;
+            box-shadow: 0 0 15px rgba(33, 150, 243, 0.3);
+        }
+        
+        .input-panel textarea::placeholder {
+            color: rgba(255, 255, 255, 0.5);
+        }
+        
+        .info {
+            margin-top: 15px;
+            font-size: 0.9rem;
+            color: #aaa;
+            display: flex;
+            justify-content: space-between;
+        }
+        
+        .char-count {
+            color: #4caf50;
+        }
+        
+        .status {
+            display: flex;
+            align-items: center;
+            gap: 5px;
+        }
+        
+        .status-dot {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            background: #f44336;
+        }
+        
+        .status-dot.active {
+            background: #4caf50;
+        }
+        
+        .key-info {
+            margin-top: 25px;
+            padding: 15px;
+            background: rgba(0, 0, 0, 0.2);
+            border-radius: 10px;
+            font-size: 0.9rem;
+            color: #aaa;
+            line-height: 1.5;
+        }
+        
+        .key-info strong {
+            color: #fff;
+        }
+        
+        .key-info code {
+            background: rgba(0, 0, 0, 0.3);
+            padding: 2px 6px;
+            border-radius: 4px;
+            font-family: 'Courier New', monospace;
+            word-break: break-all;
+        }
+        
+        @media (max-width: 1024px) {
+            .main-grid {
+                grid-template-columns: 1fr;
+                grid-template-rows: repeat(4, auto);
+                height: auto;
+            }
+        }
+        
+        @media (max-width: 768px) {
+            .container {
+                padding: 10px;
+            }
+            
+            h1 {
+                font-size: 1.8rem;
+            }
+            
+            .panel {
+                padding: 15px;
+            }
+        }
+        
+        .blink {
+            animation: blink 1s infinite;
+        }
+        
+        @keyframes blink {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>AES Шифрование / Дешифрование</h1>
+            <p class="subtitle">Вставьте данные в верхние поля для автоматического шифрования или дешифрования в реальном времени</p>
+        </header>
+        
+        <div class="main-grid">
+            <!-- Левое верхнее поле: Ввод для дешифрования -->
+            <div class="panel input-panel">
+                <div class="panel-title">
+                    <div class="icon">🔓</div>
+                    <h2>Ввод для дешифрования (Base64)</h2>
+                </div>
+                <textarea id="decrypt-input" placeholder="Вставьте base64-строку для дешифрования..."></textarea>
+                <div class="info">
+                    <div class="status">
+                        <div class="status-dot" id="decrypt-status"></div>
+                        <span id="decrypt-status-text">Ожидание данных</span>
+                    </div>
+                    <div class="char-count">Символов: <span id="decrypt-char-count">0</span></div>
+                </div>
+            </div>
+            
+            <!-- Правое верхнее поле: Ввод для шифрования -->
+            <div class="panel input-panel">
+                <div class="panel-title">
+                    <div class="icon">🔒</div>
+                    <h2>Ввод для шифрования (JSON/Текст)</h2>
+                </div>
+                <textarea id="encrypt-input" placeholder='Введите JSON или текст для шифрования, например: {"appId":"silver","channelName":"he","clientIp":"192.168.0.232","platform":"pc"}'></textarea>
+                <div class="info">
+                    <div class="status">
+                        <div class="status-dot" id="encrypt-status"></div>
+                        <span id="encrypt-status-text">Ожидание данных</span>
+                    </div>
+                    <div class="char-count">Символов: <span id="encrypt-char-count">0</span></div>
+                </div>
+            </div>
+            
+            <!-- Левое нижнее поле: Результат дешифрования -->
+            <div class="panel output-panel">
+                <div class="panel-title">
+                    <div class="icon">📄</div>
+                    <h2>Результат дешифрования</h2>
+                </div>
+                <textarea id="decrypt-output" readonly placeholder="Здесь появится результат дешифрования..."></textarea>
+                <div class="info">
+                    <div class="status">
+                        <div class="status-dot" id="decrypt-output-status"></div>
+                        <span id="decrypt-output-status-text">Нет данных</span>
+                    </div>
+                    <div class="char-count">Символов: <span id="decrypt-output-char-count">0</span></div>
+                </div>
+            </div>
+            
+            <!-- Правое нижнее поле: Результат шифрования -->
+            <div class="panel output-panel">
+                <div class="panel-title">
+                    <div class="icon">📄</div>
+                    <h2>Результат шифрования (Base64)</h2>
+                </div>
+                <textarea id="encrypt-output" readonly placeholder="Здесь появится результат шифрования в формате base64..."></textarea>
+                <div class="info">
+                    <div class="status">
+                        <div class="status-dot" id="encrypt-output-status"></div>
+                        <span id="encrypt-output-status-text">Нет данных</span>
+                    </div>
+                    <div class="char-count">Символов: <span id="encrypt-output-char-count">0</span></div>
+                </div>
+            </div>
+        </div>
+        
+        <div class="key-info">
+            <p><strong>Используемые ключи:</strong> (фиксированные, из задания)</p>
+            <p><strong>Ключ (Base64):</strong> <code id="key-display">dnMwVTlKbzFJejNUcEVmblRPUkhtN0Vo</code></p>
+            <p><strong>IV (Base64):</strong> <code id="iv-display">MWFPUkZnNXRDMkFUNU1CTQ==</code></p>
+            <p><strong>Алгоритм:</strong> AES-CBC с PKCS7 padding</p>
+        </div>
+    </div>
+
+    <script>
+        // Конфигурация AES
+        const CONFIG = {
+            KEY: CryptoJS.enc.Base64.parse("dnMwVTlKbzFJejNUcEVmblRPUkhtN0Vo"),
+            IV: CryptoJS.enc.Base64.parse("MWFPUkZnNXRDMkFUNU1CTQ=="),
+            MODE: CryptoJS.mode.CBC,
+            PADDING: CryptoJS.pad.Pkcs7
+        };
+        
+        // Элементы DOM
+        const elements = {
+            decryptInput: document.getElementById('decrypt-input'),
+            encryptInput: document.getElementById('encrypt-input'),
+            decryptOutput: document.getElementById('decrypt-output'),
+            encryptOutput: document.getElementById('encrypt-output'),
+            decryptStatus: document.getElementById('decrypt-status'),
+            encryptStatus: document.getElementById('encrypt-status'),
+            decryptOutputStatus: document.getElementById('decrypt-output-status'),
+            encryptOutputStatus: document.getElementById('encrypt-output-status'),
+            decryptStatusText: document.getElementById('decrypt-status-text'),
+            encryptStatusText: document.getElementById('encrypt-status-text'),
+            decryptOutputStatusText: document.getElementById('decrypt-output-status-text'),
+            encryptOutputStatusText: document.getElementById('encrypt-output-status-text'),
+            decryptCharCount: document.getElementById('decrypt-char-count'),
+            encryptCharCount: document.getElementById('encrypt-char-count'),
+            decryptOutputCharCount: document.getElementById('decrypt-output-char-count'),
+            encryptOutputCharCount: document.getElementById('encrypt-output-char-count')
+        };
+        
+        // Флаг для предотвращения рекурсивных обновлений
+        let isProcessing = false;
+        
+        // Функция для обновления счетчика символов
+        function updateCharCount(element, countElement) {
+            const count = element.value.length;
+            countElement.textContent = count;
+            return count;
+        }
+        
+        // Функция для обновления статуса
+        function updateStatus(statusElement, statusTextElement, status, message) {
+            statusElement.className = 'status-dot';
+            statusElement.classList.add(status);
+            statusTextElement.textContent = message;
+        }
+        
+        // Функция для форматирования JSON
+        function formatJson(text) {
+            try {
+                const obj = JSON.parse(text);
+                return JSON.stringify(obj, null, 2);
+            } catch (e) {
+                return text; // Возвращаем как есть, если это не JSON
+            }
+        }
+        
+        // Функция для дешифрования
+        function decryptAES(base64Input) {
+            try {
+                // Декодируем base64
+                const encrypted = CryptoJS.enc.Base64.parse(base64Input);
+                
+                // Расшифровываем
+                const decrypted = CryptoJS.AES.decrypt(
+                    { ciphertext: encrypted },
+                    CONFIG.KEY,
+                    { 
+                        iv: CONFIG.IV,
+                        mode: CONFIG.MODE,
+                        padding: CONFIG.PADDING
+                    }
+                );
+                
+                // Преобразуем в строку UTF-8
+                const decryptedText = decrypted.toString(CryptoJS.enc.Utf8);
+                
+                if (!decryptedText) {
+                    throw new Error('Неверный ключ, IV или поврежденные данные');
+                }
+                
+                // Пробуем отформатировать как JSON, если это возможно
+                return formatJson(decryptedText);
+            } catch (error) {
+                console.error('Ошибка дешифрования:', error);
+                return `Ошибка дешифрования: ${error.message}`;
+            }
+        }
+        
+        // Функция для шифрования
+        function encryptAES(text) {
+            try {
+                // Шифруем текст
+                const encrypted = CryptoJS.AES.encrypt(
+                    text,
+                    CONFIG.KEY,
+                    { 
+                        iv: CONFIG.IV,
+                        mode: CONFIG.MODE,
+                        padding: CONFIG.PADDING
+                    }
+                );
+                
+                // Преобразуем в base64 строку
+                return encrypted.toString();
+            } catch (error) {
+                console.error('Ошибка шифрования:', error);
+                return `Ошибка шифрования: ${error.message}`;
+            }
+        }
+        
+        // Обработчик ввода для дешифрования
+        elements.decryptInput.addEventListener('input', function() {
+            if (isProcessing) return;
+            
+            const input = this.value.trim();
+            const charCount = updateCharCount(this, elements.decryptCharCount);
+            
+            if (charCount === 0) {
+                updateStatus(elements.decryptStatus, elements.decryptStatusText, '', 'Ожидание данных');
+                elements.decryptOutput.value = '';
+                updateCharCount(elements.decryptOutput, elements.decryptOutputCharCount);
+                updateStatus(elements.decryptOutputStatus, elements.decryptOutputStatusText, '', 'Нет данных');
+                return;
+            }
+            
+            // Проверяем, похоже ли на base64
+            const base64Regex = /^[A-Za-z0-9+/=]+$/;
+            if (!base64Regex.test(input) || input.length % 4 !== 0) {
+                updateStatus(elements.decryptStatus, elements.decryptStatusText, '', 'Неверный формат Base64');
+                elements.decryptOutput.value = 'Ошибка: Введенная строка не является корректным base64';
+                updateCharCount(elements.decryptOutput, elements.decryptOutputCharCount);
+                updateStatus(elements.decryptOutputStatus, elements.decryptOutputStatusText, '', 'Ошибка');
+                return;
+            }
+            
+            updateStatus(elements.decryptStatus, elements.decryptStatusText, 'active', 'Дешифрование...');
+            
+            // Запускаем дешифрование
+            setTimeout(() => {
+                isProcessing = true;
+                const result = decryptAES(input);
+                elements.decryptOutput.value = result;
+                
+                const outputCharCount = updateCharCount(elements.decryptOutput, elements.decryptOutputCharCount);
+                
+                if (result.startsWith('Ошибка')) {
+                    updateStatus(elements.decryptStatus, elements.decryptStatusText, '', 'Ошибка дешифрования');
+                    updateStatus(elements.decryptOutputStatus, elements.decryptOutputStatusText, '', 'Ошибка');
+                } else {
+                    updateStatus(elements.decryptStatus, elements.decryptStatusText, 'active', 'Успешно дешифровано');
+                    updateStatus(elements.decryptOutputStatus, elements.decryptOutputStatusText, 'active', `Дешифровано: ${outputCharCount} симв.`);
+                }
+                
+                isProcessing = false;
+            }, 100);
+        });
+        
+        // Обработчик ввода для шифрования
+        elements.encryptInput.addEventListener('input', function() {
+            if (isProcessing) return;
+            
+            const input = this.value.trim();
+            const charCount = updateCharCount(this, elements.encryptCharCount);
+            
+            if (charCount === 0) {
+                updateStatus(elements.encryptStatus, elements.encryptStatusText, '', 'Ожидание данных');
+                elements.encryptOutput.value = '';
+                updateCharCount(elements.encryptOutput, elements.encryptOutputCharCount);
+                updateStatus(elements.encryptOutputStatus, elements.encryptOutputStatusText, '', 'Нет данных');
+                return;
+            }
+            
+            updateStatus(elements.encryptStatus, elements.encryptStatusText, 'active', 'Шифрование...');
+            
+            // Запускаем шифрование
+            setTimeout(() => {
+                isProcessing = true;
+                const result = encryptAES(input);
+                elements.encryptOutput.value = result;
+                
+                const outputCharCount = updateCharCount(elements.encryptOutput, elements.encryptOutputCharCount);
+                
+                if (result.startsWith('Ошибка')) {
+                    updateStatus(elements.encryptStatus, elements.encryptStatusText, '', 'Ошибка шифрования');
+                    updateStatus(elements.encryptOutputStatus, elements.encryptOutputStatusText, '', 'Ошибка');
+                } else {
+                    updateStatus(elements.encryptStatus, elements.encryptStatusText, 'active', 'Успешно зашифровано');
+                    updateStatus(elements.encryptOutputStatus, elements.encryptOutputStatusText, 'active', `Зашифровано: ${outputCharCount} симв.`);
+                }
+                
+                isProcessing = false;
+            }, 100);
+        });
+        
+        // Инициализация счетчиков
+        updateCharCount(elements.decryptInput, elements.decryptCharCount);
+        updateCharCount(elements.encryptInput, elements.encryptCharCount);
+        updateCharCount(elements.decryptOutput, elements.decryptOutputCharCount);
+        updateCharCount(elements.encryptOutput, elements.encryptOutputCharCount);
+        
+        // Пример данных для тестирования
+        const exampleEncrypted = "fDHG388Sm5krQiqe2O4Vcz+dVwH+Ec8uNm39ij9Sd/9sjaTHQY3036+Gs/jMkJ9W8/01ba+wiYCWYv5txd+8K8ZPBAoYh48lTAuRwIS/z5eBpcSSkSStTH6w6lTXk3k90Pj5EM/vWtckJv0LrYzKcf9CWDJv0DOnkMU6GMxNDjDQ/M7rikmA6IctTF8oqroG0X7cRIOXUak+6rqPdsEGozw+igU08KM2MlEgm/F7luHkc7Jw5FC1GryCvPdjioc8";
+        const exampleJson = '{"appId":"silver","channelName":"he","clientIp":"192.168.0.232","platform":"pc"}';
+        
+        // Установка примеров по двойному клику на заголовки
+        document.querySelectorAll('.panel-title h2').forEach(title => {
+            title.addEventListener('dblclick', function() {
+                const panel = this.closest('.panel');
+                
+                if (panel.querySelector('#decrypt-input')) {
+                    elements.decryptInput.value = exampleEncrypted;
+                    elements.decryptInput.dispatchEvent(new Event('input'));
+                } else if (panel.querySelector('#encrypt-input')) {
+                    elements.encryptInput.value = exampleJson;
+                    elements.encryptInput.dispatchEvent(new Event('input'));
+                }
+                
+                // Анимация мигания
+                this.classList.add('blink');
+                setTimeout(() => {
+                    this.classList.remove('blink');
+                }, 1000);
+            });
+        });
+        
+        // Информация о возможностях
+        console.log('AES Шифрование/Дешифрование готово к работе!');
+        console.log('Двойной клик по заголовкам верхних панелей вставит примеры данных.');
+    </script>
+</body>
+</html>
