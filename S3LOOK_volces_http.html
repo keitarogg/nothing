@@ -1,0 +1,1926 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>S3 Web Client</title>
+<script src="http://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+<script src="http://cdn.jsdelivr.net/npm/crypto-js@4.2.0/crypto-js.min.js"></script>
+<style>
+@keyframes spin { to { transform: rotate(360deg); } }
+.spinner { animation: spin 1s linear infinite; }
+.toast { animation: slideIn 0.3s ease-out; }
+@keyframes slideIn { from { transform: translateX(100%); opacity:0; } to { transform: translateX(0); opacity:1; } }
+body { font-family: 'Segoe UI', system-ui, sans-serif; }
+.truncate-path { max-width: 400px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.provider-card { transition: all 0.2s; }
+.provider-card:hover { transform: translateY(-2px); box-shadow: 0 4px 12px rgba(0,0,0,0.1); }
+.provider-card.selected { ring: 2px; }
+.anon-glow { box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.4); }
+.drag-over { border: 2px dashed #3b82f6 !important; background: rgba(59, 130, 246, 0.05) !important; }
+</style>
+</head>
+<body class="bg-gray-50 min-h-screen">
+
+<!-- Toast Container -->
+<div id="toastContainer" class="fixed top-4 right-4 z-50 flex flex-col gap-2"></div>
+
+<!-- Loading Overlay -->
+<div id="loadingOverlay" class="fixed inset-0 bg-black/30 z-40 flex items-center justify-center hidden">
+  <div class="bg-white rounded-xl p-6 flex items-center gap-3 shadow-xl">
+    <svg class="w-6 h-6 text-blue-600 spinner" fill="none" viewBox="0 0 24 24">
+      <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+      <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path>
+    </svg>
+    <span id="loadingText" class="text-gray-700 font-medium">Loading...</span>
+  </div>
+</div>
+
+<!-- Header -->
+<header class="bg-gradient-to-r from-blue-700 via-blue-600 to-indigo-700 text-white shadow-lg">
+  <div class="max-w-7xl mx-auto px-4 py-4 flex items-center justify-between">
+    <div class="flex items-center gap-3">
+      <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 7v10c0 2 0 3 3 3h10c2 0 3-1 3-3V7c0-2-1-3-3-3H7C5 4 4 5 4 7z"/>
+        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 4v16M4 12h16"/>
+      </svg>
+      <h1 class="text-xl font-bold tracking-tight">S3 Web Client</h1>
+    </div>
+    <div class="flex items-center gap-3">
+      <span id="connStatus" class="text-sm bg-white/20 px-3 py-1 rounded-full">Not Connected</span>
+      <button onclick="showCredentialsModal()" class="bg-white/20 hover:bg-white/30 px-4 py-2 rounded-lg text-sm font-medium transition">
+        🔑 Credentials
+      </button>
+    </div>
+  </div>
+</header>
+
+<!-- Main Content -->
+<main class="max-w-7xl mx-auto px-4 py-6">
+
+  <!-- Connection Panel (shown when not connected) -->
+  <div id="connectPanel" class="bg-white rounded-2xl shadow-sm border border-gray-200 p-8 mb-6">
+    <h2 class="text-2xl font-bold text-gray-800 mb-6 text-center">Connect to Object Storage</h2>
+
+    <!-- Provider Selection -->
+    <div class="grid grid-cols-2 md:grid-cols-5 gap-4 mb-8">
+      <div class="provider-card border-2 rounded-xl p-5 cursor-pointer text-center" data-provider="aws" onclick="selectProvider('aws')">
+        <div class="text-3xl mb-2">🟠</div>
+        <h3 class="font-bold text-gray-800">Amazon S3</h3>
+        <p class="text-xs text-gray-500 mt-1">s3.amazonaws.com</p>
+      </div>
+      <div class="provider-card border-2 rounded-xl p-5 cursor-pointer text-center" data-provider="aliyun" onclick="selectProvider('aliyun')">
+        <div class="text-3xl mb-2">🟡</div>
+        <h3 class="font-bold text-gray-800">Aliyun OSS</h3>
+        <p class="text-xs text-gray-500 mt-1">oss-*.aliyuncs.com</p>
+      </div>
+      <div class="provider-card border-2 rounded-xl p-5 cursor-pointer text-center" data-provider="huawei" onclick="selectProvider('huawei')">
+        <div class="text-3xl mb-2">🔴</div>
+        <h3 class="font-bold text-gray-800">Huawei OBS</h3>
+        <p class="text-xs text-gray-500 mt-1">obs.*.myhuaweicloud.com</p>
+      </div>
+      <div class="provider-card border-2 rounded-xl p-5 cursor-pointer text-center" data-provider="volces" onclick="selectProvider('volces')">
+        <div class="text-3xl mb-2">🟣</div>
+        <h3 class="font-bold text-gray-800">Volces TOS</h3>
+        <p class="text-xs text-gray-500 mt-1">tos-*.volces.com</p>
+      </div>
+      <div class="provider-card border-2 rounded-xl p-5 cursor-pointer text-center" data-provider="custom" onclick="selectProvider('custom')">
+        <div class="text-3xl mb-2">🔵</div>
+        <h3 class="font-bold text-gray-800">Custom Domain</h3>
+        <p class="text-xs text-gray-500 mt-1">Any S3-compatible / CDN</p>
+      </div>
+    </div>
+
+    <!-- Credentials Form -->
+    <div class="max-w-lg mx-auto space-y-4">
+
+      <!-- Anonymous Toggle -->
+      <div id="anonToggleWrap" class="bg-emerald-50 border border-emerald-200 rounded-xl p-4">
+        <label class="flex items-center gap-3 cursor-pointer">
+          <input id="inputAnonymous" type="checkbox" onchange="toggleAnonymousMode()" class="w-5 h-5 accent-emerald-600 rounded">
+          <div>
+            <span class="font-semibold text-emerald-800 text-sm">🌐 Anonymous / Public Bucket</span>
+            <p class="text-xs text-emerald-600 mt-0.5">Connect without credentials — works with publicly accessible buckets</p>
+          </div>
+        </label>
+      </div>
+
+      <div>
+        <label id="endpointLabel" class="block text-sm font-medium text-gray-700 mb-1">Endpoint / Region</label>
+        <input id="inputEndpoint" type="text" placeholder="e.g., s3.us-east-1.amazonaws.com" class="w-full border border-gray-300 rounded-lg px-4 py-2.5 text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none">
+        <p id="endpointHint" class="text-xs text-gray-400 mt-1"></p>
+        <p id="huaweiListHint" class="text-xs text-emerald-600 mt-1 hidden">💡 For Huawei OBS: You can list all buckets without filling the endpoint — just click "📋 List Buckets"</p>
+      </div>
+
+      <!-- Custom Domain Info -->
+      <div id="customDomainInfo" class="hidden bg-blue-50 border border-blue-200 rounded-xl p-4">
+        <p class="text-sm text-blue-800 font-medium">🔵 Custom Domain Mode</p>
+        <p class="text-xs text-blue-600 mt-1">Enter the full domain that directly serves the bucket. The domain IS the bucket root — no bucket name is needed. Supports CDN domains, custom CNAME records, and reverse proxies pointing to S3/OBS/OSS.</p>
+      </div>
+
+      <!-- Credentials fields (hidden when anonymous) -->
+      <div id="credentialFields">
+        <div class="space-y-4">
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-1">Access Key ID <span id="credOptional" class="text-gray-400 font-normal text-xs"></span></label>
+            <input id="inputAccessKey" type="text" placeholder="Access Key ID" class="w-full border border-gray-300 rounded-lg px-4 py-2.5 text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none">
+          </div>
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-1">Secret Access Key</label>
+            <input id="inputSecretKey" type="password" placeholder="Secret Access Key" class="w-full border border-gray-300 rounded-lg px-4 py-2.5 text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none">
+          </div>
+        </div>
+      </div>
+
+      <div id="bucketFieldWrap">
+        <label class="block text-sm font-medium text-gray-700 mb-1">Bucket Name <span id="bucketOptionalHint" class="text-gray-400 font-normal text-xs hidden">(not needed for custom domain)</span></label>
+        <input id="inputBucket" type="text" placeholder="my-bucket" class="w-full border border-gray-300 rounded-lg px-4 py-2.5 text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none">
+      </div>
+      <div class="flex items-center gap-3 flex-wrap">
+        <label id="pathStyleLabel" class="flex items-center gap-2 text-sm text-gray-600">
+          <input id="inputPathStyle" type="checkbox"> Path-style access
+        </label>
+        <label id="saveCredsLabel" class="flex items-center gap-2 text-sm text-gray-600">
+          <input id="inputSaveCredentials" type="checkbox" checked> Save credentials locally
+        </label>
+      </div>
+
+      <!-- Open Bucket Examples -->
+      <div id="openBucketExamples" class="hidden">
+        <p class="text-xs font-medium text-gray-500 mb-2">📦 Try these public buckets:</p>
+        <div class="flex flex-wrap gap-2">
+          <button onclick="fillPublicBucket('s3.us-east-1.amazonaws.com', 'commoncrawl', 'aws', false)" class="text-xs bg-gray-100 hover:bg-gray-200 text-gray-700 px-3 py-1.5 rounded-lg transition">commoncrawl</button>
+          <button onclick="fillPublicBucket('s3.us-east-1.amazonaws.com', 'noaa-goes16', 'aws', false)" class="text-xs bg-gray-100 hover:bg-gray-200 text-gray-700 px-3 py-1.5 rounded-lg transition">noaa-goes16</button>
+          <button onclick="fillPublicBucket('s3.us-west-2.amazonaws.com', 'landsat-pds', 'aws', false)" class="text-xs bg-gray-100 hover:bg-gray-200 text-gray-700 px-3 py-1.5 rounded-lg transition">landsat-pds</button>
+          <button onclick="fillPublicBucket('s3.us-east-1.amazonaws.com', 'spacenet-dataset', 'aws', false)" class="text-xs bg-gray-100 hover:bg-gray-200 text-gray-700 px-3 py-1.5 rounded-lg transition">spacenet-dataset</button>
+          <button onclick="fillPublicBucket('s3.eu-west-1.amazonaws.com', 'openneuro.org', 'aws', false)" class="text-xs bg-gray-100 hover:bg-gray-200 text-gray-700 px-3 py-1.5 rounded-lg transition">openneuro.org</button>
+          <button onclick="fillPublicBucket('s3.us-east-1.amazonaws.com', 'aws-publicdatasets', 'aws', true)" class="text-xs bg-gray-100 hover:bg-gray-200 text-gray-700 px-3 py-1.5 rounded-lg transition">aws-publicdatasets</button>
+        </div>
+        <p class="text-xs font-medium text-gray-500 mt-3 mb-2">🔵 Custom domain buckets:</p>
+        <div class="flex flex-wrap gap-2">
+          <button onclick="fillCustomDomain('cdn-bak.yingxiong.com')" class="text-xs bg-blue-50 hover:bg-blue-100 text-blue-700 px-3 py-1.5 rounded-lg transition">cdn-bak.yingxiong.com</button>
+        </div>
+      </div>
+
+      <div class="flex gap-3">
+        <button onclick="connect()" class="flex-1 bg-blue-600 hover:bg-blue-700 text-white font-medium py-2.5 rounded-lg transition">
+          Connect
+        </button>
+        <button id="listBucketsBtn" onclick="listBuckets()" class="bg-purple-600 hover:bg-purple-700 text-white font-medium py-2.5 px-4 rounded-lg transition text-sm">
+          📋 List Buckets
+        </button>
+        <button onclick="loadSavedCredentials()" class="bg-gray-100 hover:bg-gray-200 text-gray-700 font-medium py-2.5 px-4 rounded-lg transition text-sm">
+          Load Saved
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Browser Panel (shown when connected) -->
+  <div id="browserPanel" class="hidden">
+    <!-- Anonymous banner -->
+    <div id="anonBanner" class="hidden bg-emerald-50 border border-emerald-200 rounded-xl px-4 py-3 mb-4 flex items-center gap-3">
+      <span class="text-emerald-700 text-lg">🌐</span>
+      <div class="flex-1">
+        <span class="text-sm font-semibold text-emerald-800">Anonymous Mode</span>
+        <span class="text-xs text-emerald-600 ml-2">— Public bucket access. Upload available if bucket allows public write. Delete and presigned URLs are not available.</span>
+      </div>
+    </div>
+
+    <!-- Custom Domain banner -->
+    <div id="customDomainBanner" class="hidden bg-blue-50 border border-blue-200 rounded-xl px-4 py-3 mb-4 flex items-center gap-3">
+      <span class="text-blue-700 text-lg">🔵</span>
+      <div class="flex-1">
+        <span class="text-sm font-semibold text-blue-800">Custom Domain</span>
+        <span id="customDomainBannerUrl" class="text-xs text-blue-600 ml-2"></span>
+      </div>
+    </div>
+
+    <!-- Toolbar -->
+    <div class="bg-white rounded-xl shadow-sm border border-gray-200 p-4 mb-4">
+      <div class="flex flex-wrap items-center gap-3">
+        <button onclick="goUp()" class="bg-gray-100 hover:bg-gray-200 p-2 rounded-lg transition" title="Go Up">
+          <svg class="w-5 h-5 text-gray-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 15l7-7 7 7"/></svg>
+        </button>
+        <button onclick="refreshListing()" class="bg-gray-100 hover:bg-gray-200 p-2 rounded-lg transition" title="Refresh">
+          <svg class="w-5 h-5 text-gray-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h5M20 20v-5h-5M4 9a9 9 0 0115.4-5.4M20 15a9 9 0 01-15.4 5.4"/></svg>
+        </button>
+        <button onclick="document.getElementById('fileUploadInput').click()" class="bg-green-50 hover:bg-green-100 text-green-700 px-3 py-2 rounded-lg transition text-sm font-medium" title="Upload files">
+          📤 Upload
+        </button>
+        <input type="file" id="fileUploadInput" multiple class="hidden" onchange="uploadFiles(this.files)">
+        <button onclick="calculateAllFolderSizes()" class="bg-amber-50 hover:bg-amber-100 text-amber-700 px-3 py-2 rounded-lg transition text-sm font-medium" title="Calculate all folder sizes">
+          📐 Calc Sizes
+        </button>
+
+        <!-- Breadcrumb -->
+        <div id="breadcrumb" class="flex items-center gap-1 text-sm flex-1 min-w-0 overflow-x-auto">
+          <button onclick="navigateTo('')" class="text-blue-600 hover:underline font-medium shrink-0">🪣 Bucket</button>
+        </div>
+
+        <button onclick="disconnect()" class="bg-red-50 hover:bg-red-100 text-red-600 px-3 py-2 rounded-lg transition text-sm font-medium">
+          Disconnect
+        </button>
+      </div>
+    </div>
+
+    <!-- Advanced Params -->
+    <details class="bg-white rounded-xl shadow-sm border border-gray-200 mb-4">
+      <summary class="px-4 py-3 cursor-pointer text-sm font-medium text-gray-700 hover:text-gray-900">
+        ⚙️ Advanced Listing Parameters
+      </summary>
+      <div class="px-4 pb-4 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
+        <div>
+          <label class="block text-xs font-medium text-gray-500 mb-1">Prefix</label>
+          <input id="paramPrefix" type="text" placeholder="filter prefix" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-blue-400">
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-gray-500 mb-1">Delimiter</label>
+          <input id="paramDelimiter" type="text" value="/" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-blue-400">
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-gray-500 mb-1">Marker / Start-After</label>
+          <input id="paramMarker" type="text" placeholder="marker" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-blue-400">
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-gray-500 mb-1">Max Keys</label>
+          <input id="paramMaxKeys" type="number" value="1000" min="1" max="10000" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-blue-400">
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-gray-500 mb-1">Encoding Type</label>
+          <select id="paramEncodingType" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-blue-400">
+            <option value="">None</option>
+            <option value="url">URL</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-gray-500 mb-1">List Type</label>
+          <select id="paramListType" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-blue-400">
+            <option value="1">v1 (marker)</option>
+            <option value="2" selected>v2 (continuation-token)</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-gray-500 mb-1">Continuation Token</label>
+          <input id="paramContinuationToken" type="text" placeholder="token" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-blue-400">
+        </div>
+        <div>
+          <label class="flex items-center gap-2 text-sm text-gray-600 mt-5">
+            <input id="paramFetchOwner" type="checkbox"> Fetch Owner
+          </label>
+        </div>
+        <div class="sm:col-span-2 md:col-span-4 flex gap-2">
+          <button onclick="applyAdvancedAndList()" class="bg-blue-600 hover:bg-blue-700 text-white text-sm px-4 py-2 rounded-lg transition">Apply & List</button>
+          <button onclick="resetAdvancedParams()" class="bg-gray-100 hover:bg-gray-200 text-gray-700 text-sm px-4 py-2 rounded-lg transition">Reset</button>
+        </div>
+      </div>
+    </details>
+
+    <!-- Info Bar -->
+    <div id="infoBar" class="flex flex-wrap items-center gap-4 text-sm text-gray-500 mb-3 px-1">
+      <span id="infoCount">0 items</span>
+      <span id="infoTruncated" class="hidden text-amber-600 font-medium">⚠️ Truncated</span>
+      <span id="infoNextMarker" class="hidden">
+        Next: <button onclick="loadNextPage()" class="text-blue-600 hover:underline font-medium">Load More →</button>
+      </span>
+      <span id="infoTotalSize" class="ml-auto font-medium"></span>
+    </div>
+
+    <!-- File Table -->
+    <div class="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
+      <div class="overflow-x-auto">
+        <table class="w-full text-sm">
+          <thead class="bg-gray-50 border-b border-gray-200">
+            <tr>
+              <th class="text-left px-4 py-3 font-semibold text-gray-600 w-10">
+                <input type="checkbox" id="selectAll" onchange="toggleSelectAll(this.checked)">
+              </th>
+              <th class="text-left px-4 py-3 font-semibold text-gray-600 cursor-pointer hover:text-gray-900" onclick="sortBy('name')">
+                Name <span id="sortName" class="text-xs">▼</span>
+              </th>
+              <th class="text-left px-4 py-3 font-semibold text-gray-600 cursor-pointer hover:text-gray-900 w-36" onclick="sortBy('size')">
+                Size <span id="sortSize" class="text-xs"></span>
+              </th>
+              <th class="text-left px-4 py-3 font-semibold text-gray-600 cursor-pointer hover:text-gray-900 w-48" onclick="sortBy('modified')">
+                Last Modified <span id="sortModified" class="text-xs"></span>
+              </th>
+              <th class="text-left px-4 py-3 font-semibold text-gray-600 w-48">Storage Class</th>
+              <th class="text-left px-4 py-3 font-semibold text-gray-600 w-48">ETag</th>
+              <th class="text-left px-4 py-3 font-semibold text-gray-600 w-48">Owner</th>
+              <th class="text-right px-4 py-3 font-semibold text-gray-600 w-28">Actions</th>
+            </tr>
+          </thead>
+          <tbody id="fileTableBody" class="divide-y divide-gray-100">
+            <tr><td colspan="8" class="px-4 py-12 text-center text-gray-400">Connect to browse files</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Pagination -->
+    <div id="paginationBar" class="hidden mt-4 flex justify-center">
+      <button onclick="loadNextPage()" class="bg-blue-600 hover:bg-blue-700 text-white px-6 py-2.5 rounded-lg font-medium transition">
+        Load Next Page →
+      </button>
+    </div>
+
+    <!-- Raw XML Viewer -->
+    <details class="mt-4 bg-white rounded-xl shadow-sm border border-gray-200">
+      <summary class="px-4 py-3 cursor-pointer text-sm font-medium text-gray-700 hover:text-gray-900">
+        📄 Raw XML Response
+      </summary>
+      <pre id="rawXml" class="px-4 pb-4 text-xs text-gray-600 overflow-x-auto max-h-96 overflow-y-auto whitespace-pre-wrap break-all"></pre>
+    </details>
+  </div>
+</main>
+
+<!-- Credentials Modal -->
+<div id="credentialsModal" class="fixed inset-0 bg-black/40 z-50 flex items-center justify-center hidden">
+  <div class="bg-white rounded-2xl shadow-2xl max-w-md w-full mx-4 p-6">
+    <div class="flex items-center justify-between mb-4">
+      <h3 class="text-lg font-bold text-gray-800">Saved Credentials</h3>
+      <button onclick="hideCredentialsModal()" class="text-gray-400 hover:text-gray-600 text-xl">✕</button>
+    </div>
+    <div id="savedCredentialsList" class="space-y-2 max-h-64 overflow-y-auto"></div>
+    <div class="mt-4 pt-4 border-t">
+      <button onclick="clearAllCredentials()" class="text-red-500 hover:text-red-700 text-sm font-medium">🗑 Clear All Saved Credentials</button>
+    </div>
+  </div>
+</div>
+
+<!-- Buckets List Modal -->
+<div id="bucketsModal" class="fixed inset-0 bg-black/40 z-50 flex items-center justify-center hidden">
+  <div class="bg-white rounded-2xl shadow-2xl max-w-3xl w-full mx-4 p-6 max-h-[80vh] flex flex-col">
+    <div class="flex items-center justify-between mb-4">
+      <h3 class="text-lg font-bold text-gray-800">📋 Available Buckets & File Systems</h3>
+      <button onclick="hideBucketsModal()" class="text-gray-400 hover:text-gray-600 text-xl">✕</button>
+    </div>
+    <div id="bucketsListContent" class="space-y-2 overflow-y-auto flex-1">
+      <p class="text-gray-400 text-center py-8">Loading buckets...</p>
+    </div>
+  </div>
+</div>
+
+<script>
+// ============ STATE ============
+let state = {
+  connected: false,
+  anonymous: false,
+  customDomain: false,
+  provider: 'aws',
+  endpoint: '',
+  accessKey: '',
+  secretKey: '',
+  bucket: '',
+  pathStyle: false,
+  region: 'us-east-1',
+  currentPrefix: '',
+  items: [],
+  sortField: 'name',
+  sortAsc: true,
+  isTruncated: false,
+  nextMarker: '',
+  nextContinuationToken: '',
+  folderSizes: {}
+};
+
+// ============ PROVIDERS ============
+const providers = {
+  aws: {
+    name: 'Amazon S3',
+    endpointTemplate: 's3.{region}.amazonaws.com',
+    hint: 'e.g., s3.us-east-1.amazonaws.com or s3.eu-west-1.amazonaws.com',
+    service: 's3',
+    extractRegion: (ep) => { const m = ep.match(/s3[.-]([a-z0-9-]+)\.amazonaws/); return m ? m[1] : 'us-east-1'; }
+  },
+  aliyun: {
+    name: 'Aliyun OSS',
+    endpointTemplate: 'oss-{region}.aliyuncs.com',
+    hint: 'e.g., oss-cn-hangzhou.aliyuncs.com',
+    service: 'oss',
+    extractRegion: (ep) => { const m = ep.match(/oss-([a-z0-9-]+)\.aliyuncs/); return m ? m[1] : 'cn-hangzhou'; }
+  },
+  huawei: {
+    name: 'Huawei OBS',
+    endpointTemplate: 'obs.{region}.myhuaweicloud.com',
+    hint: 'e.g., obs.cn-north-4.myhuaweicloud.com',
+    service: 'obs',
+    extractRegion: (ep) => { const m = ep.match(/obs\.([a-z0-9-]+)\.myhuaweicloud/); return m ? m[1] : 'cn-north-4'; }
+  },
+  volces: {
+    name: 'Volces TOS',
+    endpointTemplate: 'tos-{region}.volces.com',
+    hint: 'e.g., tos-cn-beijing.volces.com',
+    service: 'tos',
+    extractRegion: (ep) => { const m = ep.match(/tos-([a-z0-9-]+)\.volces/); return m ? m[1] : 'cn-beijing'; }
+  },
+  custom: {
+    name: 'Custom Domain',
+    endpointTemplate: 'your-domain.com',
+    hint: 'Full domain that directly serves the bucket, e.g., cdn-bak.yingxiong.com',
+    service: 's3',
+    extractRegion: (ep) => 'us-east-1'
+  }
+};
+
+// ============ UI HELPERS ============
+function toast(msg, type = 'info') {
+  const colors = { info: 'bg-blue-600', success: 'bg-green-600', error: 'bg-red-600', warning: 'bg-amber-500' };
+  const el = document.createElement('div');
+  el.className = `toast ${colors[type] || colors.info} text-white px-4 py-3 rounded-lg shadow-lg text-sm max-w-sm`;
+  el.textContent = msg;
+  document.getElementById('toastContainer').appendChild(el);
+  setTimeout(() => el.remove(), 4000);
+}
+
+function showLoading(text = 'Loading...') {
+  document.getElementById('loadingText').textContent = text;
+  document.getElementById('loadingOverlay').classList.remove('hidden');
+}
+
+function hideLoading() {
+  document.getElementById('loadingOverlay').classList.add('hidden');
+}
+
+function formatSize(bytes) {
+  if (bytes === 0) return '0 B';
+  if (bytes === undefined || bytes === null) return '—';
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  let i = 0;
+  let size = bytes;
+  while (size >= 1024 && i < units.length - 1) { size /= 1024; i++; }
+  return size.toFixed(i > 0 ? 2 : 0) + ' ' + units[i];
+}
+
+function formatDate(dateStr) {
+  if (!dateStr) return '—';
+  const d = new Date(dateStr);
+  return d.toLocaleString();
+}
+
+function escapeHtml(str) {
+  const div = document.createElement('div');
+  div.textContent = str;
+  return div.innerHTML;
+}
+
+// ============ ANONYMOUS MODE TOGGLE ============
+function toggleAnonymousMode() {
+  const isAnon = document.getElementById('inputAnonymous').checked;
+  const credFields = document.getElementById('credentialFields');
+  const saveLabel = document.getElementById('saveCredsLabel');
+  const examples = document.getElementById('openBucketExamples');
+  const listBucketsBtn = document.getElementById('listBucketsBtn');
+  const huaweiListHint = document.getElementById('huaweiListHint');
+
+  if (isAnon) {
+    credFields.classList.add('hidden');
+    saveLabel.querySelector('input').checked = true;
+    examples.classList.remove('hidden');
+    document.getElementById('anonToggleWrap').classList.add('anon-glow');
+    document.getElementById('inputAccessKey').value = '';
+    document.getElementById('inputSecretKey').value = '';
+    listBucketsBtn.classList.add('hidden');
+    huaweiListHint.classList.add('hidden');
+  } else {
+    credFields.classList.remove('hidden');
+    examples.classList.add('hidden');
+    document.getElementById('anonToggleWrap').classList.remove('anon-glow');
+    if (state.provider !== 'custom') {
+      listBucketsBtn.classList.remove('hidden');
+    }
+    if (state.provider === 'huawei') {
+      huaweiListHint.classList.remove('hidden');
+    }
+  }
+}
+
+function fillPublicBucket(endpoint, bucket, provider, pathStyle) {
+  document.getElementById('inputAnonymous').checked = true;
+  toggleAnonymousMode();
+  selectProvider(provider);
+  document.getElementById('inputEndpoint').value = endpoint;
+  document.getElementById('inputBucket').value = bucket;
+  document.getElementById('inputPathStyle').checked = pathStyle;
+}
+
+function fillCustomDomain(domain) {
+  document.getElementById('inputAnonymous').checked = true;
+  toggleAnonymousMode();
+  selectProvider('custom');
+  document.getElementById('inputEndpoint').value = domain;
+  document.getElementById('inputBucket').value = '';
+  document.getElementById('inputPathStyle').checked = false;
+}
+
+// ============ PROVIDER SELECTION ============
+function selectProvider(p) {
+  state.provider = p;
+  document.querySelectorAll('.provider-card').forEach(el => {
+    el.classList.toggle('border-blue-500', el.dataset.provider === p);
+    el.classList.toggle('bg-blue-50', el.dataset.provider === p);
+    el.classList.toggle('border-gray-200', el.dataset.provider !== p);
+  });
+  document.getElementById('endpointHint').textContent = providers[p].hint;
+  document.getElementById('inputEndpoint').placeholder = providers[p].endpointTemplate;
+
+  const isCustom = (p === 'custom');
+  const isHuawei = (p === 'huawei');
+  const customInfo = document.getElementById('customDomainInfo');
+  const bucketField = document.getElementById('bucketFieldWrap');
+  const bucketHint = document.getElementById('bucketOptionalHint');
+  const pathStyleLabel = document.getElementById('pathStyleLabel');
+  const endpointLabel = document.getElementById('endpointLabel');
+  const listBucketsBtn = document.getElementById('listBucketsBtn');
+  const isAnon = document.getElementById('inputAnonymous').checked;
+  const huaweiListHint = document.getElementById('huaweiListHint');
+
+  if (isCustom) {
+    customInfo.classList.remove('hidden');
+    bucketHint.classList.remove('hidden');
+    endpointLabel.textContent = 'Custom Domain';
+    listBucketsBtn.classList.add('hidden');
+    huaweiListHint.classList.add('hidden');
+  } else {
+    customInfo.classList.add('hidden');
+    bucketHint.classList.add('hidden');
+    endpointLabel.textContent = 'Endpoint / Region';
+    if (!isAnon) {
+      listBucketsBtn.classList.remove('hidden');
+    }
+    
+    if (isHuawei && !isAnon) {
+      huaweiListHint.classList.remove('hidden');
+    } else {
+      huaweiListHint.classList.add('hidden');
+    }
+  }
+}
+
+// ============ CREDENTIALS STORAGE ============
+function saveCredentials() {
+  const creds = JSON.parse(localStorage.getItem('s3_credentials') || '[]');
+  const displayName = state.customDomain ? state.endpoint : state.bucket;
+  const providerName = providers[state.provider]?.name || 'Custom';
+  const entry = {
+    provider: state.provider,
+    endpoint: state.endpoint,
+    accessKey: state.accessKey,
+    secretKey: state.anonymous ? '' : btoa(state.secretKey),
+    bucket: state.bucket,
+    pathStyle: state.pathStyle,
+    anonymous: state.anonymous,
+    customDomain: state.customDomain,
+    label: `${state.anonymous ? '🌐 ' : ''}${state.customDomain ? '🔵 ' : ''}${providerName} - ${displayName}`,
+    savedAt: new Date().toISOString()
+  };
+  const idx = creds.findIndex(c => c.endpoint === entry.endpoint && c.bucket === entry.bucket && c.accessKey === entry.accessKey && c.anonymous === entry.anonymous);
+  if (idx >= 0) creds[idx] = entry; else creds.push(entry);
+  localStorage.setItem('s3_credentials', JSON.stringify(creds));
+}
+
+function loadSavedCredentials() {
+  const creds = JSON.parse(localStorage.getItem('s3_credentials') || '[]');
+  if (creds.length === 0) { toast('No saved credentials found', 'warning'); return; }
+  showCredentialsModal();
+}
+
+function showCredentialsModal() {
+  const creds = JSON.parse(localStorage.getItem('s3_credentials') || '[]');
+  const list = document.getElementById('savedCredentialsList');
+  if (creds.length === 0) {
+    list.innerHTML = '<p class="text-gray-400 text-sm py-4 text-center">No saved credentials</p>';
+  } else {
+    list.innerHTML = creds.map((c, i) => `
+      <div class="flex items-center justify-between ${c.anonymous ? 'bg-emerald-50' : c.customDomain ? 'bg-blue-50' : 'bg-gray-50'} rounded-lg p-3">
+        <div class="min-w-0">
+          <div class="font-medium text-sm text-gray-800 truncate">${escapeHtml(c.label)}</div>
+          <div class="text-xs text-gray-400">${escapeHtml(c.endpoint)} ${c.anonymous ? '• anonymous' : ''} ${c.customDomain ? '• custom domain' : ''} • ${new Date(c.savedAt).toLocaleDateString()}</div>
+        </div>
+        <div class="flex gap-2 shrink-0">
+          <button onclick="useSavedCredential(${i})" class="text-blue-600 hover:text-blue-800 text-xs font-medium">Use</button>
+          <button onclick="deleteSavedCredential(${i})" class="text-red-500 hover:text-red-700 text-xs font-medium">Del</button>
+        </div>
+      </div>
+    `).join('');
+  }
+  document.getElementById('credentialsModal').classList.remove('hidden');
+}
+
+function hideCredentialsModal() {
+  document.getElementById('credentialsModal').classList.add('hidden');
+}
+
+function useSavedCredential(idx) {
+  const creds = JSON.parse(localStorage.getItem('s3_credentials') || '[]');
+  const c = creds[idx];
+  if (!c) return;
+  selectProvider(c.provider || 'aws');
+  document.getElementById('inputEndpoint').value = c.endpoint;
+  document.getElementById('inputBucket').value = c.bucket || '';
+  document.getElementById('inputPathStyle').checked = c.pathStyle;
+
+  if (c.anonymous) {
+    document.getElementById('inputAnonymous').checked = true;
+    toggleAnonymousMode();
+    document.getElementById('inputAccessKey').value = '';
+    document.getElementById('inputSecretKey').value = '';
+  } else {
+    document.getElementById('inputAnonymous').checked = false;
+    toggleAnonymousMode();
+    document.getElementById('inputAccessKey').value = c.accessKey;
+    document.getElementById('inputSecretKey').value = c.secretKey ? atob(c.secretKey) : '';
+  }
+
+  hideCredentialsModal();
+  toast('Credentials loaded', 'success');
+}
+
+function deleteSavedCredential(idx) {
+  const creds = JSON.parse(localStorage.getItem('s3_credentials') || '[]');
+  creds.splice(idx, 1);
+  localStorage.setItem('s3_credentials', JSON.stringify(creds));
+  showCredentialsModal();
+  toast('Credential deleted', 'success');
+}
+
+function clearAllCredentials() {
+  localStorage.removeItem('s3_credentials');
+  showCredentialsModal();
+  toast('All credentials cleared', 'success');
+}
+
+// ============ BUCKET LISTING ============
+// OBS Signature (Huawei Cloud specific, simpler than AWS SigV4)
+function signOBSRequest(method, url, headers, secretKey) {
+  const urlObj = new URL(url);
+  const date = headers['Date'] || new Date().toUTCString();
+  
+  const contentMD5 = headers['Content-MD5'] || '';
+  const contentType = headers['Content-Type'] || '';
+  
+  const canonicalizedHeaders = Object.keys(headers)
+    .filter(k => k.toLowerCase().startsWith('x-obs-'))
+    .sort()
+    .map(k => `${k.toLowerCase()}:${headers[k].trim()}`)
+    .join('\n');
+  
+  const canonicalizedResource = urlObj.pathname + (urlObj.search || '');
+  
+  const stringToSign = [
+    method,
+    contentMD5,
+    contentType,
+    date,
+    canonicalizedHeaders ? canonicalizedHeaders + '\n' : '',
+    canonicalizedResource
+  ].join('\n');
+  
+  const signature = CryptoJS.HmacSHA1(stringToSign, secretKey).toString(CryptoJS.enc.Base64);
+  
+  return signature;
+}
+
+async function listBuckets() {
+  const endpoint = document.getElementById('inputEndpoint').value.trim().replace(/^http?:\/\//, '').replace(/\/$/, '');
+  const accessKey = document.getElementById('inputAccessKey').value.trim();
+  const secretKey = document.getElementById('inputSecretKey').value.trim();
+  const isAnonymous = document.getElementById('inputAnonymous').checked;
+
+  if (isAnonymous) {
+    toast('List Buckets requires credentials (not available in anonymous mode)', 'warning');
+    return;
+  }
+
+  if (!accessKey || !secretKey) {
+    toast('Please fill Access Key and Secret Key', 'error');
+    return;
+  }
+
+  if (state.provider !== 'huawei' && !endpoint) {
+    toast('Please fill the endpoint first', 'error');
+    return;
+  }
+
+  showLoading('Fetching buckets list...');
+  showBucketsModal();
+
+  try {
+    let url, authHeader;
+    
+    if (state.provider === 'huawei') {
+      url = 'http://obs.myhuaweicloud.com/';
+      
+      const date = new Date().toUTCString();
+      const headers = {
+        'Date': date,
+        'Host': 'obs.myhuaweicloud.com'
+      };
+      
+      const signature = signOBSRequest('GET', url, headers, secretKey);
+      authHeader = `OBS ${accessKey}:${signature}`;
+      
+      const resp = await fetch(url, {
+        method: 'GET',
+        headers: {
+          'Date': date,
+          'Authorization': authHeader
+        }
+      });
+      
+      const text = await resp.text();
+      
+      if (!resp.ok) {
+        const errMatch = text.match(/<Message>(.*?)<\/Message>/);
+        throw new Error(errMatch ? errMatch[1] : `HTTP ${resp.status}: ${text.substring(0, 200)}`);
+      }
+      
+      parseBucketsResponse(text, { provider: state.provider });
+      hideLoading();
+      return;
+    }
+    
+    url = `http://${endpoint}/`;
+    const service = providers[state.provider].service;
+    const region = providers[state.provider].extractRegion(endpoint);
+    
+    const now = new Date();
+    const amzDate = now.toISOString().replace(/[-:]/g, '').replace(/\.\d+Z/, 'Z');
+    const dateStamp = amzDate.substring(0, 8);
+
+    let headers = {
+      'x-amz-date': amzDate,
+      'x-amz-content-sha256': CryptoJS.SHA256('').toString(),
+      'host': endpoint
+    };
+
+    const signedHeaderKeys = Object.keys(headers).map(k => k.toLowerCase()).sort();
+    const signedHeadersStr = signedHeaderKeys.join(';');
+    const canonicalHeaders = signedHeaderKeys.map(k => k + ':' + headers[Object.keys(headers).find(hk => hk.toLowerCase() === k)].trim()).join('\n') + '\n';
+
+    const canonicalRequest = [
+      'GET', '/', '', canonicalHeaders, signedHeadersStr,
+      headers['x-amz-content-sha256']
+    ].join('\n');
+
+    const credentialScope = `${dateStamp}/${region}/${service}/aws4_request`;
+    const stringToSign = ['AWS4-HMAC-SHA256', amzDate, credentialScope, CryptoJS.SHA256(canonicalRequest).toString()].join('\n');
+
+    const kDate = CryptoJS.HmacSHA256(dateStamp, 'AWS4' + secretKey);
+    const kRegion = CryptoJS.HmacSHA256(region, kDate);
+    const kService = CryptoJS.HmacSHA256(service, kRegion);
+    const kSigning = CryptoJS.HmacSHA256('aws4_request', kService);
+    const signature = CryptoJS.HmacSHA256(stringToSign, kSigning).toString();
+
+    headers['Authorization'] = `AWS4-HMAC-SHA256 Credential=${accessKey}/${credentialScope}, SignedHeaders=${signedHeadersStr}, Signature=${signature}`;
+
+    const fetchHeaders = {};
+    for (const [k, v] of Object.entries(headers)) {
+      if (k.toLowerCase() !== 'host') fetchHeaders[k] = v;
+    }
+
+    const resp = await fetch(url, { method: 'GET', headers: fetchHeaders });
+    const text = await resp.text();
+
+    if (!resp.ok) {
+      const errMatch = text.match(/<Message>(.*?)<\/Message>/);
+      throw new Error(errMatch ? errMatch[1] : `HTTP ${resp.status}: ${text.substring(0, 200)}`);
+    }
+
+    // Support for Volces JSON buckets (if applicable)
+    if (state.provider === 'volces') {
+      parseVolcesBucketsJson(text);
+    } else {
+      parseBucketsResponse(text, { provider: state.provider });
+    }
+    hideLoading();
+  } catch (e) {
+    hideLoading();
+    document.getElementById('bucketsListContent').innerHTML = `
+      <div class="bg-red-50 border border-red-200 rounded-lg p-4">
+        <p class="text-red-800 font-medium">Error fetching buckets</p>
+        <p class="text-red-600 text-sm mt-1">${escapeHtml(e.message)}</p>
+        <p class="text-red-500 text-xs mt-2">Stack: ${escapeHtml(e.stack || 'N/A')}</p>
+      </div>
+    `;
+    toast('Failed to fetch buckets: ' + e.message, 'error');
+  }
+}
+
+function parseBucketsResponse(xml, context) {
+  const parser = new DOMParser();
+  const doc = parser.parseFromString(xml, 'application/xml');
+
+  const getText = (parent, tag) => {
+    const el = parent.getElementsByTagName(tag)[0];
+    return el ? el.textContent : '';
+  };
+
+  const buckets = [];
+  const bucketElements = doc.getElementsByTagName('Bucket');
+  
+  for (const bucketEl of bucketElements) {
+    const name = getText(bucketEl, 'Name');
+    const creationDate = getText(bucketEl, 'CreationDate');
+    const location = getText(bucketEl, 'Location');
+    const bucketType = getText(bucketEl, 'BucketType');
+    
+    buckets.push({
+      name: name,
+      creationDate: creationDate,
+      location: location,
+      bucketType: bucketType || 'OBJECT'
+    });
+  }
+
+  if (buckets.length === 0) {
+    document.getElementById('bucketsListContent').innerHTML = `
+      <p class="text-gray-400 text-center py-8">No buckets found</p>
+    `;
+    return;
+  }
+
+  let html = '<div class="space-y-2">';
+  
+  for (const bucket of buckets) {
+    const typeIcon = bucket.bucketType === 'POSIX' ? '📁' : '🪣';
+    const typeLabel = bucket.bucketType === 'POSIX' ? 'Parallel File System' : 'Object Storage';
+    const regionInfo = bucket.location ? ` • ${bucket.location}` : '';
+    
+    html += `
+      <div class="border border-gray-200 rounded-lg p-4 hover:border-blue-400 hover:bg-blue-50 transition cursor-pointer"
+           onclick="selectBucketFromList('${escapeHtml(bucket.name).replace(/'/g, "\\'")}', '${bucket.location || ''}')">
+        <div class="flex items-center gap-3">
+          <span class="text-2xl">${typeIcon}</span>
+          <div class="flex-1">
+            <h4 class="font-semibold text-gray-800">${escapeHtml(bucket.name)}</h4>
+            <p class="text-xs text-gray-500 mt-0.5">
+              ${typeLabel}${regionInfo} • Created: ${new Date(bucket.creationDate).toLocaleDateString()}
+            </p>
+          </div>
+          <button class="bg-blue-600 hover:bg-blue-700 text-white text-xs px-3 py-1.5 rounded-lg transition">
+            Select →
+          </button>
+        </div>
+      </div>
+    `;
+  }
+  
+  html += '</div>';
+  document.getElementById('bucketsListContent').innerHTML = html;
+}
+
+function parseVolcesBucketsJson(jsonText) {
+  let data;
+  try {
+    data = JSON.parse(jsonText);
+  } catch (e) {
+    throw new Error('Invalid JSON response from Volces: ' + e.message);
+  }
+
+  const buckets = [];
+  if (data.Buckets && Array.isArray(data.Buckets)) {
+    data.Buckets.forEach(b => {
+      buckets.push({
+        name: b.Name,
+        creationDate: b.CreationDate || new Date().toISOString(),
+        location: b.Location || '',
+        bucketType: 'OBJECT'
+      });
+    });
+  } else if (data.ListAllMyBucketsResult) {
+    // Fallback if somehow XML wrapped
+    parseBucketsResponse(jsonText, { provider: 'volces' });
+    return;
+  }
+
+  if (buckets.length === 0) {
+    document.getElementById('bucketsListContent').innerHTML = `
+      <p class="text-gray-400 text-center py-8">No buckets found</p>
+    `;
+    return;
+  }
+
+  let html = '<div class="space-y-2">';
+  
+  for (const bucket of buckets) {
+    const typeIcon = '🪣';
+    const typeLabel = 'Object Storage';
+    const regionInfo = bucket.location ? ` • ${bucket.location}` : '';
+    
+    html += `
+      <div class="border border-gray-200 rounded-lg p-4 hover:border-blue-400 hover:bg-blue-50 transition cursor-pointer"
+           onclick="selectBucketFromList('${escapeHtml(bucket.name).replace(/'/g, "\\'")}', '${bucket.location || ''}')">
+        <div class="flex items-center gap-3">
+          <span class="text-2xl">${typeIcon}</span>
+          <div class="flex-1">
+            <h4 class="font-semibold text-gray-800">${escapeHtml(bucket.name)}</h4>
+            <p class="text-xs text-gray-500 mt-0.5">
+              ${typeLabel}${regionInfo} • Created: ${new Date(bucket.creationDate).toLocaleDateString()}
+            </p>
+          </div>
+          <button class="bg-blue-600 hover:bg-blue-700 text-white text-xs px-3 py-1.5 rounded-lg transition">
+            Select →
+          </button>
+        </div>
+      </div>
+    `;
+  }
+  
+  html += '</div>';
+  document.getElementById('bucketsListContent').innerHTML = html;
+}
+
+function showBucketsModal() {
+  document.getElementById('bucketsModal').classList.remove('hidden');
+}
+
+function hideBucketsModal() {
+  document.getElementById('bucketsModal').classList.add('hidden');
+}
+
+function selectBucketFromList(bucketName, location) {
+  document.getElementById('inputBucket').value = bucketName;
+  
+  if (state.provider === 'huawei' && location) {
+    const newEndpoint = `obs.${location}.myhuaweicloud.com`;
+    document.getElementById('inputEndpoint').value = newEndpoint;
+  }
+  
+  hideBucketsModal();
+  toast(`Selected bucket: ${bucketName}`, 'success');
+}
+
+// ============ AWS SIGV4 SIGNING ============
+function getSignatureKey(key, dateStamp, region, service) {
+  const kDate = CryptoJS.HmacSHA256(dateStamp, 'AWS4' + key);
+  const kRegion = CryptoJS.HmacSHA256(region, kDate);
+  const kService = CryptoJS.HmacSHA256(service, kRegion);
+  const kSigning = CryptoJS.HmacSHA256('aws4_request', kService);
+  return kSigning;
+}
+
+function signRequest(method, url, headers, payload, service) {
+  const urlObj = new URL(url);
+  const now = new Date();
+  const amzDate = now.toISOString().replace(/[-:]/g, '').replace(/\.\d+Z/, 'Z');
+  const dateStamp = amzDate.substring(0, 8);
+  const region = state.region;
+
+  headers['x-amz-date'] = amzDate;
+  headers['x-amz-content-sha256'] = CryptoJS.SHA256(payload || '').toString();
+  headers['host'] = urlObj.host;
+
+  const signedHeaderKeys = Object.keys(headers).map(k => k.toLowerCase()).sort();
+  const signedHeadersStr = signedHeaderKeys.join(';');
+
+  const canonicalHeaders = signedHeaderKeys.map(k => k + ':' + headers[Object.keys(headers).find(hk => hk.toLowerCase() === k)].trim()).join('\n') + '\n';
+
+  const params = new URLSearchParams(urlObj.search);
+  const sortedParams = [...params.entries()].sort((a, b) => a[0] < b[0] ? -1 : 1);
+  const canonicalQueryString = sortedParams.map(([k, v]) => encodeURIComponent(k) + '=' + encodeURIComponent(v)).join('&');
+
+  const canonicalUri = urlObj.pathname.split('/').map(s => encodeURIComponent(decodeURIComponent(s))).join('/') || '/';
+
+  const canonicalRequest = [
+    method, canonicalUri, canonicalQueryString, canonicalHeaders, signedHeadersStr,
+    headers['x-amz-content-sha256']
+  ].join('\n');
+
+  const credentialScope = `${dateStamp}/${region}/${service}/aws4_request`;
+  const stringToSign = ['AWS4-HMAC-SHA256', amzDate, credentialScope, CryptoJS.SHA256(canonicalRequest).toString()].join('\n');
+
+  const signingKey = getSignatureKey(state.secretKey, dateStamp, region, service);
+  const signature = CryptoJS.HmacSHA256(stringToSign, signingKey).toString();
+
+  headers['Authorization'] = `AWS4-HMAC-SHA256 Credential=${state.accessKey}/${credentialScope}, SignedHeaders=${signedHeadersStr}, Signature=${signature}`;
+
+  return headers;
+}
+
+// ============ URL BUILDERS ============
+function buildUrl(queryParams = {}) {
+  const endpoint = state.endpoint.replace(/\/$/, '');
+  let baseUrl;
+
+  if (state.customDomain) {
+    baseUrl = `http://${endpoint}`;
+  } else if (state.pathStyle) {
+    baseUrl = `http://${endpoint}/${state.bucket}`;
+  } else {
+    baseUrl = `http://${state.bucket}.${endpoint}`;
+  }
+
+  const qs = new URLSearchParams();
+  for (const [k, v] of Object.entries(queryParams)) {
+    if (v !== undefined && v !== null && v !== '') qs.set(k, v);
+  }
+  const qsStr = qs.toString();
+  return baseUrl + (qsStr ? '?' + qsStr : '');
+}
+
+function buildObjectUrl(key) {
+  const endpoint = state.endpoint.replace(/\/$/, '');
+  const encodedKey = key.split('/').map(s => encodeURIComponent(s)).join('/');
+
+  if (state.customDomain) {
+    return `http://${endpoint}/${encodedKey}`;
+  } else if (state.pathStyle) {
+    return `http://${endpoint}/${state.bucket}/${encodedKey}`;
+  } else {
+    return `http://${state.bucket}.${endpoint}/${encodedKey}`;
+  }
+}
+
+async function s3Request(method, queryParams = {}, body = '') {
+  const url = buildUrl(queryParams);
+
+  if (state.anonymous) {
+    const resp = await fetch(url, { method, body: body || undefined });
+    const text = await resp.text();
+    if (!resp.ok) {
+      const errMatch = text.match(/<Message>(.*?)<\/Message>/);
+      throw new Error(errMatch ? errMatch[1] : `HTTP ${resp.status}: ${text.substring(0, 200)}`);
+    }
+    return text;
+  }
+
+  const service = providers[state.provider].service;
+  let headers = {};
+  headers = signRequest(method, url, headers, body, service);
+
+  const fetchHeaders = {};
+  for (const [k, v] of Object.entries(headers)) {
+    if (k.toLowerCase() !== 'host') fetchHeaders[k] = v;
+  }
+
+  const resp = await fetch(url, { method, headers: fetchHeaders, body: body || undefined });
+  const text = await resp.text();
+  if (!resp.ok) {
+    const errMatch = text.match(/<Message>(.*?)<\/Message>/);
+    throw new Error(errMatch ? errMatch[1] : `HTTP ${resp.status}: ${text.substring(0, 200)}`);
+  }
+  return text;
+}
+
+// ============ CONNECT / DISCONNECT ============
+async function connect() {
+  let endpoint = document.getElementById('inputEndpoint').value.trim();
+  const accessKey = document.getElementById('inputAccessKey').value.trim();
+  const secretKey = document.getElementById('inputSecretKey').value.trim();
+  const bucket = document.getElementById('inputBucket').value.trim();
+  const pathStyle = document.getElementById('inputPathStyle').checked;
+  const isAnonymous = document.getElementById('inputAnonymous').checked;
+  const isCustomDomain = (state.provider === 'custom');
+
+  endpoint = endpoint.replace(/^http?:\/\//, '').replace(/\/$/, '');
+
+  if (!endpoint) {
+    toast('Please fill the endpoint / domain', 'error');
+    return;
+  }
+
+  if (!isCustomDomain && !bucket) {
+    toast('Please fill the bucket name', 'error');
+    return;
+  }
+
+  if (!isAnonymous && (!accessKey || !secretKey)) {
+    toast('Please fill credentials or enable Anonymous mode for public buckets', 'error');
+    return;
+  }
+
+  state.endpoint = endpoint;
+  state.accessKey = accessKey;
+  state.secretKey = secretKey;
+  state.bucket = bucket;
+  state.pathStyle = pathStyle;
+  state.anonymous = isAnonymous;
+  state.customDomain = isCustomDomain;
+  state.region = providers[state.provider].extractRegion(endpoint);
+  state.currentPrefix = '';
+  state.folderSizes = {};
+
+  showLoading(isCustomDomain ? 'Connecting to custom domain...' : isAnonymous ? 'Connecting anonymously...' : 'Connecting...');
+  try {
+    await listObjects();
+    state.connected = true;
+    document.getElementById('connectPanel').classList.add('hidden');
+    document.getElementById('browserPanel').classList.remove('hidden');
+
+    const anonBanner = document.getElementById('anonBanner');
+    const customBanner = document.getElementById('customDomainBanner');
+
+    if (isCustomDomain) {
+      customBanner.classList.remove('hidden');
+      document.getElementById('customDomainBannerUrl').textContent = `— ${endpoint}`;
+    } else {
+      customBanner.classList.add('hidden');
+    }
+
+    if (isAnonymous) {
+      anonBanner.classList.remove('hidden');
+    } else {
+      anonBanner.classList.add('hidden');
+    }
+
+    const displayName = isCustomDomain ? endpoint : bucket;
+    if (isAnonymous) {
+      document.getElementById('connStatus').textContent = `🌐 ${displayName}`;
+      document.getElementById('connStatus').className = 'text-sm bg-emerald-400/30 px-3 py-1 rounded-full';
+    } else {
+      document.getElementById('connStatus').textContent = `✓ ${displayName}`;
+      document.getElementById('connStatus').className = 'text-sm bg-green-400/30 px-3 py-1 rounded-full';
+    }
+
+    if (document.getElementById('inputSaveCredentials').checked) {
+      saveCredentials();
+    }
+
+    const modeText = isCustomDomain ? 'Connected to custom domain!' : isAnonymous ? 'Connected anonymously!' : 'Connected successfully!';
+    toast(modeText, 'success');
+  } catch (e) {
+    toast('Connection failed: ' + e.message, 'error');
+    console.error(e);
+  }
+  hideLoading();
+}
+
+function disconnect() {
+  state.connected = false;
+  state.anonymous = false;
+  state.customDomain = false;
+  state.items = [];
+  state.folderSizes = {};
+  document.getElementById('connectPanel').classList.remove('hidden');
+  document.getElementById('browserPanel').classList.add('hidden');
+  document.getElementById('anonBanner').classList.add('hidden');
+  document.getElementById('customDomainBanner').classList.add('hidden');
+  document.getElementById('connStatus').textContent = 'Not Connected';
+  document.getElementById('connStatus').className = 'text-sm bg-white/20 px-3 py-1 rounded-full';
+  toast('Disconnected', 'info');
+}
+
+// ============ LIST OBJECTS ============
+async function listObjects(prefix, marker, continuationToken) {
+  const listType = document.getElementById('paramListType')?.value || '2';
+  const delimiter = document.getElementById('paramDelimiter')?.value ?? '/';
+  const maxKeys = document.getElementById('paramMaxKeys')?.value || '1000';
+  const encodingType = document.getElementById('paramEncodingType')?.value || '';
+  const fetchOwner = document.getElementById('paramFetchOwner')?.checked || false;
+  const customPrefix = document.getElementById('paramPrefix')?.value || '';
+
+  const effectivePrefix = customPrefix || (prefix !== undefined ? prefix : state.currentPrefix);
+
+  const params = {};
+  if (listType === '2') params['list-type'] = '2';
+  if (effectivePrefix) params['prefix'] = effectivePrefix;
+  if (delimiter) params['delimiter'] = delimiter;
+  if (maxKeys) params['max-keys'] = maxKeys;
+  if (encodingType) params['encoding-type'] = encodingType;
+
+  if (listType === '2') {
+    if (continuationToken) params['continuation-token'] = continuationToken;
+    if (fetchOwner) params['fetch-owner'] = 'true';
+    const startAfter = document.getElementById('paramMarker')?.value || '';
+    if (startAfter && !continuationToken) params['start-after'] = startAfter;
+  } else {
+    const markerVal = marker || document.getElementById('paramMarker')?.value || '';
+    if (markerVal) params['marker'] = markerVal;
+  }
+
+  const responseText = await s3Request('GET', params);
+  
+  // Raw response viewer: JSON for Volces, formatted XML otherwise
+  if (state.provider === 'volces') {
+    try {
+      const parsed = JSON.parse(responseText);
+      document.getElementById('rawXml').textContent = JSON.stringify(parsed, null, 2);
+    } catch (e) {
+      document.getElementById('rawXml').textContent = responseText;
+    }
+  } else {
+    document.getElementById('rawXml').textContent = formatXml(responseText);
+  }
+
+  if (state.provider === 'volces') {
+    parseVolcesJsonResponse(responseText, effectivePrefix);
+  } else {
+    parseListResponse(responseText, effectivePrefix);
+  }
+}
+
+function parseListResponse(xml, prefix) {
+  const parser = new DOMParser();
+  const doc = parser.parseFromString(xml, 'application/xml');
+
+  const getText = (parent, tag) => {
+    const el = parent.getElementsByTagName(tag)[0];
+    return el ? el.textContent : '';
+  };
+
+  state.isTruncated = getText(doc, 'IsTruncated') === 'true';
+  state.nextMarker = getText(doc, 'NextMarker');
+  state.nextContinuationToken = getText(doc, 'NextContinuationToken');
+
+  if (!state.nextMarker && !state.nextContinuationToken && state.isTruncated) {
+    const contents = doc.getElementsByTagName('Contents');
+    if (contents.length > 0) {
+      state.nextMarker = getText(contents[contents.length - 1], 'Key');
+    }
+  }
+
+  const items = [];
+
+  const commonPrefixes = doc.getElementsByTagName('CommonPrefixes');
+  for (const cp of commonPrefixes) {
+    const pfx = getText(cp, 'Prefix');
+    const name = pfx.replace(prefix || state.currentPrefix, '').replace(/\/$/, '');
+    items.push({
+      type: 'folder',
+      key: pfx,
+      name: name,
+      size: null,
+      lastModified: null,
+      storageClass: '',
+      etag: '',
+      owner: ''
+    });
+  }
+
+  const contents = doc.getElementsByTagName('Contents');
+  for (const c of contents) {
+    const key = getText(c, 'Key');
+    if (key === (prefix || state.currentPrefix)) continue;
+    const name = key.replace(prefix || state.currentPrefix, '');
+    if (!name) continue;
+    const ownerName = getText(c, 'DisplayName') || getText(c, 'ID');
+    items.push({
+      type: 'file',
+      key: key,
+      name: name,
+      size: parseInt(getText(c, 'Size')) || 0,
+      lastModified: getText(c, 'LastModified'),
+      storageClass: getText(c, 'StorageClass') || 'STANDARD',
+      etag: getText(c, 'ETag')?.replace(/"/g, ''),
+      owner: ownerName
+    });
+  }
+
+  state.items = items;
+  renderTable();
+  updateInfoBar();
+}
+
+function parseVolcesJsonResponse(jsonText, prefix) {
+  let data;
+  try {
+    data = JSON.parse(jsonText);
+  } catch (e) {
+    throw new Error('Invalid JSON response from Volces: ' + e.message);
+  }
+
+  state.isTruncated = data.IsTruncated === true;
+  state.nextMarker = data.NextMarker || '';
+  state.nextContinuationToken = data.NextContinuationToken || '';
+
+  const items = [];
+
+  // CommonPrefixes (folders)
+  if (data.CommonPrefixes && Array.isArray(data.CommonPrefixes)) {
+    data.CommonPrefixes.forEach(cp => {
+      const pfx = cp.Prefix;
+      const name = pfx.replace(prefix || state.currentPrefix, '').replace(/\/$/, '');
+      items.push({
+        type: 'folder',
+        key: pfx,
+        name: name,
+        size: null,
+        lastModified: null,
+        storageClass: '',
+        etag: '',
+        owner: ''
+      });
+    });
+  }
+
+  // Contents (files)
+  if (data.Contents && Array.isArray(data.Contents)) {
+    data.Contents.forEach(c => {
+      const key = c.Key;
+      if (key === (prefix || state.currentPrefix)) return;
+      const name = key.replace(prefix || state.currentPrefix, '');
+      if (!name) return;
+      items.push({
+        type: 'file',
+        key: key,
+        name: name,
+        size: parseInt(c.Size) || 0,
+        lastModified: c.LastModified,
+        storageClass: c.StorageClass || 'STANDARD',
+        etag: c.ETag ? c.ETag.replace(/"/g, '') : '',
+        owner: ''
+      });
+    });
+  }
+
+  state.items = items;
+  renderTable();
+  updateInfoBar();
+}
+
+// ============ RENDERING ============
+function renderTable() {
+  const sorted = [...state.items].sort((a, b) => {
+    if (a.type !== b.type) return a.type === 'folder' ? -1 : 1;
+    let valA, valB;
+    switch (state.sortField) {
+      case 'name': valA = a.name.toLowerCase(); valB = b.name.toLowerCase(); break;
+      case 'size': valA = a.size || 0; valB = b.size || 0; break;
+      case 'modified': valA = a.lastModified || ''; valB = b.lastModified || ''; break;
+      default: valA = a.name; valB = b.name;
+    }
+    if (valA < valB) return state.sortAsc ? -1 : 1;
+    if (valA > valB) return state.sortAsc ? 1 : -1;
+    return 0;
+  });
+
+  const tbody = document.getElementById('fileTableBody');
+  if (sorted.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="8" class="px-4 py-12 text-center text-gray-400">No items found</td></tr>';
+    return;
+  }
+
+  const isAnon = state.anonymous;
+
+  tbody.innerHTML = sorted.map(item => {
+    const icon = item.type === 'folder' ? '📁' : getFileIcon(item.name);
+    const sizeDisplay = item.type === 'folder'
+      ? (state.folderSizes[item.key] !== undefined ? formatSize(state.folderSizes[item.key]) : '<button onclick="calculateFolderSize(\'' + escapeAttr(item.key) + '\', this)" class="text-blue-500 hover:text-blue-700 text-xs">calc</button>')
+      : formatSize(item.size);
+
+    let fileActions = '';
+    if (item.type === 'file') {
+      if (isAnon) {
+        fileActions = `
+          <div class="flex items-center justify-end gap-1">
+            <button onclick="copyPublicUrl('${escapeAttr(item.key)}')" class="text-blue-500 hover:text-blue-700 p-1" title="Copy Direct URL">🔗</button>
+            <button onclick="openPublicUrl('${escapeAttr(item.key)}')" class="text-green-500 hover:text-green-700 p-1" title="Open / Download">⬇️</button>
+          </div>`;
+      } else {
+        fileActions = `
+          <div class="flex items-center justify-end gap-1">
+            <button onclick="generatePresignedUrl('${escapeAttr(item.key)}')" class="text-blue-500 hover:text-blue-700 p-1" title="Presigned URL">🔗</button>
+            <button onclick="downloadFile('${escapeAttr(item.key)}')" class="text-green-500 hover:text-green-700 p-1" title="Download">⬇️</button>
+            <button onclick="deleteObject('${escapeAttr(item.key)}')" class="text-red-400 hover:text-red-600 p-1" title="Delete">🗑</button>
+          </div>`;
+      }
+    } else {
+      fileActions = `<button onclick="calculateFolderSize('${escapeAttr(item.key)}')" class="text-amber-500 hover:text-amber-700 p-1" title="Calculate size">📐</button>`;
+    }
+
+    return `<tr class="hover:bg-gray-50 transition">
+      <td class="px-4 py-2.5"><input type="checkbox" data-key="${escapeAttr(item.key)}" class="item-checkbox"></td>
+      <td class="px-4 py-2.5">
+        ${item.type === 'folder'
+          ? `<button onclick="navigateTo('${escapeAttr(item.key)}')" class="flex items-center gap-2 text-blue-600 hover:text-blue-800 font-medium">
+              <span>${icon}</span><span class="truncate-path">${escapeHtml(item.name)}</span>
+            </button>`
+          : `<div class="flex items-center gap-2"><span>${icon}</span><span class="truncate-path text-gray-800">${escapeHtml(item.name)}</span></div>`
+        }
+      </td>
+      <td class="px-4 py-2.5 text-gray-600 font-mono text-xs">${sizeDisplay}</td>
+      <td class="px-4 py-2.5 text-gray-500 text-xs">${formatDate(item.lastModified)}</td>
+      <td class="px-4 py-2.5 text-gray-500 text-xs">${escapeHtml(item.storageClass)}</td>
+      <td class="px-4 py-2.5 text-gray-400 text-xs font-mono truncate max-w-[150px]" title="${escapeAttr(item.etag)}">${escapeHtml(item.etag ? item.etag.substring(0, 12) + '...' : '—')}</td>
+      <td class="px-4 py-2.5 text-gray-500 text-xs">${escapeHtml(item.owner || '—')}</td>
+      <td class="px-4 py-2.5 text-right">${fileActions}</td>
+    </tr>`;
+  }).join('');
+}
+
+function escapeAttr(str) {
+  return str.replace(/'/g, "\\'").replace(/"/g, '&quot;');
+}
+
+function getFileIcon(name) {
+  const ext = name.split('.').pop().toLowerCase();
+  const icons = {
+    jpg: '🖼️', jpeg: '🖼️', png: '🖼️', gif: '🖼️', svg: '🖼️', webp: '🖼️', bmp: '🖼️',
+    mp4: '🎬', avi: '🎬', mkv: '🎬', mov: '🎬', wmv: '🎬',
+    mp3: '🎵', wav: '🎵', flac: '🎵', ogg: '🎵', aac: '🎵',
+    pdf: '📕', doc: '📘', docx: '📘', xls: '📗', xlsx: '📗', ppt: '📙', pptx: '📙',
+    zip: '🗜️', tar: '🗜️', gz: '🗜️', rar: '🗜️', '7z': '🗜️',
+    js: '📜', ts: '📜', py: '🐍', java: '☕', html: '🌐', css: '🎨', json: '📋', xml: '📋',
+    txt: '📄', md: '📝', csv: '📊', log: '📃',
+    exe: '⚙️', sh: '⚙️', bat: '⚙️',
+  };
+  return icons[ext] || '📄';
+}
+
+function updateInfoBar() {
+  const files = state.items.filter(i => i.type === 'file');
+  const folders = state.items.filter(i => i.type === 'folder');
+  const totalSize = files.reduce((s, i) => s + (i.size || 0), 0);
+
+  document.getElementById('infoCount').textContent =
+    `${folders.length} folder${folders.length !== 1 ? 's' : ''}, ${files.length} file${files.length !== 1 ? 's' : ''}`;
+  document.getElementById('infoTotalSize').textContent = files.length > 0 ? `Total: ${formatSize(totalSize)}` : '';
+
+  const truncEl = document.getElementById('infoTruncated');
+  const nextEl = document.getElementById('infoNextMarker');
+  const pagEl = document.getElementById('paginationBar');
+
+  if (state.isTruncated) {
+    truncEl.classList.remove('hidden');
+    nextEl.classList.remove('hidden');
+    pagEl.classList.remove('hidden');
+  } else {
+    truncEl.classList.add('hidden');
+    nextEl.classList.add('hidden');
+    pagEl.classList.add('hidden');
+  }
+
+  updateBreadcrumb();
+}
+
+function updateBreadcrumb() {
+  const parts = state.currentPrefix.split('/').filter(Boolean);
+  const modeIcon = state.customDomain ? '🔵' : state.anonymous ? '🌐' : '🪣';
+  const rootLabel = state.customDomain ? state.endpoint : state.bucket;
+  let html = `<button onclick="navigateTo('')" class="text-blue-600 hover:underline font-medium shrink-0">${modeIcon} ${escapeHtml(rootLabel)}</button>`;
+  let path = '';
+  for (const part of parts) {
+    path += part + '/';
+    const p = path;
+    html += `<span class="text-gray-400 shrink-0">/</span>`;
+    html += `<button onclick="navigateTo('${escapeAttr(p)}')" class="text-blue-600 hover:underline font-medium shrink-0">${escapeHtml(part)}</button>`;
+  }
+  document.getElementById('breadcrumb').innerHTML = html;
+}
+
+// ============ NAVIGATION ============
+async function navigateTo(prefix) {
+  state.currentPrefix = prefix;
+  state.folderSizes = {};
+  document.getElementById('paramPrefix').value = '';
+  document.getElementById('paramMarker').value = '';
+  document.getElementById('paramContinuationToken').value = '';
+  showLoading('Loading...');
+  try {
+    await listObjects(prefix);
+  } catch (e) {
+    toast('Error: ' + e.message, 'error');
+  }
+  hideLoading();
+}
+
+function goUp() {
+  if (!state.currentPrefix) return;
+  const parts = state.currentPrefix.replace(/\/$/, '').split('/');
+  parts.pop();
+  const newPrefix = parts.length > 0 ? parts.join('/') + '/' : '';
+  navigateTo(newPrefix);
+}
+
+async function refreshListing() {
+  showLoading('Refreshing...');
+  try {
+    await listObjects(state.currentPrefix);
+    toast('Refreshed', 'success');
+  } catch (e) {
+    toast('Error: ' + e.message, 'error');
+  }
+  hideLoading();
+}
+
+async function loadNextPage() {
+  showLoading('Loading next page...');
+  try {
+    const listType = document.getElementById('paramListType').value;
+    if (listType === '2' && state.nextContinuationToken) {
+      await listObjects(state.currentPrefix, null, state.nextContinuationToken);
+    } else if (state.nextMarker) {
+      await listObjects(state.currentPrefix, state.nextMarker, null);
+    }
+    toast('Next page loaded', 'success');
+  } catch (e) {
+    toast('Error: ' + e.message, 'error');
+  }
+  hideLoading();
+}
+
+// ============ SORTING ============
+function sortBy(field) {
+  if (state.sortField === field) {
+    state.sortAsc = !state.sortAsc;
+  } else {
+    state.sortField = field;
+    state.sortAsc = true;
+  }
+  document.getElementById('sortName').textContent = '';
+  document.getElementById('sortSize').textContent = '';
+  document.getElementById('sortModified').textContent = '';
+  document.getElementById('sort' + field.charAt(0).toUpperCase() + field.slice(1)).textContent = state.sortAsc ? '▲' : '▼';
+  renderTable();
+}
+
+// ============ ADVANCED PARAMS ============
+function applyAdvancedAndList() {
+  showLoading('Listing with parameters...');
+  listObjects().then(() => {
+    toast('Listed with custom parameters', 'success');
+    hideLoading();
+  }).catch(e => {
+    toast('Error: ' + e.message, 'error');
+    hideLoading();
+  });
+}
+
+function resetAdvancedParams() {
+  document.getElementById('paramPrefix').value = '';
+  document.getElementById('paramDelimiter').value = '/';
+  document.getElementById('paramMarker').value = '';
+  document.getElementById('paramMaxKeys').value = '1000';
+  document.getElementById('paramEncodingType').value = '';
+  document.getElementById('paramListType').value = '2';
+  document.getElementById('paramContinuationToken').value = '';
+  document.getElementById('paramFetchOwner').checked = false;
+  toast('Parameters reset', 'info');
+}
+
+// ============ FOLDER SIZE CALCULATION ============
+async function calculateFolderSize(prefix, btnEl) {
+  if (btnEl) {
+    btnEl.textContent = '⏳';
+    btnEl.disabled = true;
+  }
+  toast(`Calculating size for ${prefix}...`, 'info');
+
+  let totalSize = 0;
+  let totalFiles = 0;
+  let marker = '';
+  let continuationToken = '';
+  let done = false;
+
+  try {
+    while (!done) {
+      const params = { prefix, 'max-keys': '1000' };
+      const listType = document.getElementById('paramListType')?.value || '2';
+
+      if (listType === '2') {
+        params['list-type'] = '2';
+        if (continuationToken) params['continuation-token'] = continuationToken;
+      } else {
+        if (marker) params['marker'] = marker;
+      }
+
+      const xmlOrJson = await s3Request('GET', params);
+      
+      let contents = [];
+      if (state.provider === 'volces') {
+        const data = JSON.parse(xmlOrJson);
+        contents = data.Contents || [];
+      } else {
+        const parser = new DOMParser();
+        const doc = parser.parseFromString(xmlOrJson, 'application/xml');
+        const getText = (parent, tag) => { const el = parent.getElementsByTagName(tag)[0]; return el ? el.textContent : ''; };
+        contents = Array.from(doc.getElementsByTagName('Contents'));
+      }
+
+      for (const c of contents) {
+        let size = 0;
+        if (state.provider === 'volces') {
+          size = parseInt(c.Size) || 0;
+        } else {
+          const getText = (parent, tag) => { const el = parent.getElementsByTagName(tag)[0]; return el ? el.textContent : ''; };
+          size = parseInt(getText(c, 'Size')) || 0;
+        }
+        totalSize += size;
+        totalFiles++;
+      }
+
+      let isTruncated = false;
+      if (state.provider === 'volces') {
+        const data = JSON.parse(xmlOrJson);
+        isTruncated = data.IsTruncated === true;
+        continuationToken = data.NextContinuationToken || '';
+        if (!continuationToken) done = true;
+      } else {
+        const parser = new DOMParser();
+        const doc = parser.parseFromString(xmlOrJson, 'application/xml');
+        const getText = (parent, tag) => { const el = parent.getElementsByTagName(tag)[0]; return el ? el.textContent : ''; };
+        isTruncated = getText(doc, 'IsTruncated') === 'true';
+        if (!isTruncated) {
+          done = true;
+        } else {
+          continuationToken = getText(doc, 'NextContinuationToken');
+          if (!continuationToken) {
+            marker = getText(Array.from(doc.getElementsByTagName('Contents')).pop() || {}, 'Key');
+          }
+        }
+      }
+
+      if (!isTruncated) done = true;
+    }
+
+    state.folderSizes[prefix] = totalSize;
+    toast(`${prefix}: ${formatSize(totalSize)} (${totalFiles} files)`, 'success');
+    renderTable();
+  } catch (e) {
+    toast('Error calculating size: ' + e.message, 'error');
+  }
+}
+
+async function calculateAllFolderSizes() {
+  const folders = state.items.filter(i => i.type === 'folder');
+  if (folders.length === 0) { toast('No folders to calculate', 'warning'); return; }
+  showLoading(`Calculating sizes for ${folders.length} folders...`);
+  for (const folder of folders) {
+    await calculateFolderSize(folder.key);
+  }
+  hideLoading();
+  toast('All folder sizes calculated!', 'success');
+}
+
+// ============ FILE ACTIONS: PUBLIC / ANONYMOUS ============
+function copyPublicUrl(key) {
+  const url = buildObjectUrl(key);
+  navigator.clipboard.writeText(url).then(() => {
+    toast('Direct public URL copied to clipboard!', 'success');
+  }).catch(() => {
+    prompt('Direct public URL:', url);
+  });
+}
+
+function openPublicUrl(key) {
+  const url = buildObjectUrl(key);
+  window.open(url, '_blank');
+}
+
+// ============ FILE ACTIONS: AUTHENTICATED ============
+function generatePresignedUrl(key) {
+  if (state.anonymous) {
+    copyPublicUrl(key);
+    return;
+  }
+
+  const now = new Date();
+  const amzDate = now.toISOString().replace(/[-:]/g, '').replace(/\.\d+Z/, 'Z');
+  const dateStamp = amzDate.substring(0, 8);
+  const expires = 3600;
+  const service = providers[state.provider].service;
+  const credentialScope = `${dateStamp}/${state.region}/${service}/aws4_request`;
+  const credential = `${state.accessKey}/${credentialScope}`;
+
+  const baseUrl = buildObjectUrl(key);
+
+  const params = new URLSearchParams();
+  params.set('X-Amz-Algorithm', 'AWS4-HMAC-SHA256');
+  params.set('X-Amz-Credential', credential);
+  params.set('X-Amz-Date', amzDate);
+  params.set('X-Amz-Expires', expires.toString());
+  params.set('X-Amz-SignedHeaders', 'host');
+
+  const sortedParams = [...params.entries()].sort((a, b) => a[0] < b[0] ? -1 : 1);
+  const canonicalQueryString = sortedParams.map(([k, v]) => encodeURIComponent(k) + '=' + encodeURIComponent(v)).join('&');
+
+  const urlObj = new URL(baseUrl);
+  const canonicalUri = urlObj.pathname.split('/').map(s => encodeURIComponent(decodeURIComponent(s))).join('/');
+  const host = urlObj.host;
+
+  const canonicalRequest = [
+    'GET', canonicalUri, canonicalQueryString, 'host:' + host + '\n', 'host', 'UNSIGNED-PAYLOAD'
+  ].join('\n');
+
+  const stringToSign = ['AWS4-HMAC-SHA256', amzDate, credentialScope, CryptoJS.SHA256(canonicalRequest).toString()].join('\n');
+  const signingKey = getSignatureKey(state.secretKey, dateStamp, state.region, service);
+  const signature = CryptoJS.HmacSHA256(stringToSign, signingKey).toString();
+
+  const presignedUrl = `${baseUrl}?${canonicalQueryString}&X-Amz-Signature=${signature}`;
+
+  navigator.clipboard.writeText(presignedUrl).then(() => {
+    toast('Presigned URL copied to clipboard! (1hr expiry)', 'success');
+  }).catch(() => {
+    prompt('Presigned URL (1hr):', presignedUrl);
+  });
+}
+
+function downloadFile(key) {
+  if (state.anonymous) {
+    openPublicUrl(key);
+    return;
+  }
+  generatePresignedUrl(key);
+  toast('Use the copied URL to download the file', 'info');
+}
+
+async function deleteObject(key) {
+  if (state.anonymous) {
+    toast('Delete is not available in anonymous mode', 'warning');
+    return;
+  }
+  if (!confirm(`Delete "${key}"?`)) return;
+  showLoading('Deleting...');
+  try {
+    const url = buildObjectUrl(key);
+    const service = providers[state.provider].service;
+    let headers = {};
+    headers = signRequest('DELETE', url, headers, '', service);
+
+    const fetchHeaders = {};
+    for (const [k, v] of Object.entries(headers)) {
+      if (k.toLowerCase() !== 'host') fetchHeaders[k] = v;
+    }
+
+    const resp = await fetch(url, { method: 'DELETE', headers: fetchHeaders });
+    if (!resp.ok && resp.status !== 204) {
+      const text = await resp.text();
+      throw new Error(`HTTP ${resp.status}: ${text.substring(0, 200)}`);
+    }
+
+    toast(`Deleted: ${key}`, 'success');
+    await listObjects(state.currentPrefix);
+  } catch (e) {
+    toast('Delete failed: ' + e.message, 'error');
+  }
+  hideLoading();
+}
+
+// ============ UPLOAD FILES ============
+async function uploadFiles(files) {
+  if (!files || files.length === 0) return;
+
+  const totalFiles = files.length;
+  let successCount = 0;
+  let failCount = 0;
+
+  showLoading(`Uploading ${totalFiles} file(s)...`);
+
+  for (let i = 0; i < files.length; i++) {
+    const file = files[i];
+    const key = state.currentPrefix + file.name;
+
+    try {
+      await uploadSingleFile(file, key, i + 1, totalFiles);
+      successCount++;
+    } catch (e) {
+      console.error(`Upload failed for ${file.name}:`, e);
+      failCount++;
+      toast(`Failed: ${file.name} - ${e.message}`, 'error');
+    }
+  }
+
+  hideLoading();
+
+  if (successCount > 0) {
+    toast(`✅ Uploaded ${successCount}/${totalFiles} file(s)`, 'success');
+    await listObjects(state.currentPrefix);
+  }
+  if (failCount > 0) {
+    toast(`❌ ${failCount} upload(s) failed`, 'error');
+  }
+
+  document.getElementById('fileUploadInput').value = '';
+}
+
+async function uploadSingleFile(file, key, current, total) {
+  const url = buildObjectUrl(key);
+  const service = providers[state.provider].service;
+
+  document.getElementById('loadingText').textContent = `Uploading ${current}/${total}: ${file.name}`;
+
+  const fileContent = await file.arrayBuffer();
+
+  if (state.anonymous) {
+    const headers = {
+      'Content-Type': file.type || 'application/octet-stream',
+      'Content-Length': file.size.toString(),
+      'x-amz-acl': 'public-read'
+    };
+
+    const resp = await fetch(url, {
+      method: 'PUT',
+      headers: headers,
+      body: fileContent
+    });
+
+    if (!resp.ok) {
+      const text = await resp.text();
+      const errMatch = text.match(/<Message>(.*?)<\/Message>/);
+      throw new Error(errMatch ? errMatch[1] : `HTTP ${resp.status}: ${text.substring(0, 200)}`);
+    }
+  } else {
+    let headers = {
+      'Content-Type': file.type || 'application/octet-stream'
+    };
+
+    headers = signRequest('PUT', url, headers, fileContent, service);
+
+    const fetchHeaders = {};
+    for (const [k, v] of Object.entries(headers)) {
+      if (k.toLowerCase() !== 'host') fetchHeaders[k] = v;
+    }
+
+    const resp = await fetch(url, {
+      method: 'PUT',
+      headers: fetchHeaders,
+      body: fileContent
+    });
+
+    if (!resp.ok) {
+      const text = await resp.text();
+      const errMatch = text.match(/<Message>(.*?)<\/Message>/);
+      throw new Error(errMatch ? errMatch[1] : `HTTP ${resp.status}: ${text.substring(0, 200)}`);
+    }
+  }
+}
+
+// ============ SELECT ALL ============
+function toggleSelectAll(checked) {
+  document.querySelectorAll('.item-checkbox').forEach(cb => cb.checked = checked);
+}
+
+// ============ XML FORMATTER ============
+function formatXml(xml) {
+  let formatted = '';
+  let indent = '';
+  const lines = xml.replace(/(>)(<)/g, '$1\n$2').split('\n');
+  for (let line of lines) {
+    line = line.trim();
+    if (!line) continue;
+    if (line.match(/^<\//) ) {
+      indent = indent.substring(2);
+    }
+    formatted += indent + line + '\n';
+    if (line.match(/^<[^/?][^>]*[^/]>$/) && !line.match(/^<\?/)) {
+      indent += '  ';
+    }
+  }
+  return formatted;
+}
+
+// ============ INIT ============
+selectProvider('aws');
+
+// Load last used credentials on page load
+const saved = JSON.parse(localStorage.getItem('s3_credentials') || '[]');
+if (saved.length > 0) {
+  const last = saved[saved.length - 1];
+  selectProvider(last.provider || 'aws');
+  document.getElementById('inputEndpoint').value = last.endpoint;
+  document.getElementById('inputBucket').value = last.bucket || '';
+  document.getElementById('inputPathStyle').checked = last.pathStyle;
+
+  if (last.anonymous) {
+    document.getElementById('inputAnonymous').checked = true;
+    toggleAnonymousMode();
+  } else {
+    document.getElementById('inputAccessKey').value = last.accessKey;
+    document.getElementById('inputSecretKey').value = last.secretKey ? atob(last.secretKey) : '';
+  }
+}
+
+// ============ DRAG AND DROP UPLOAD ============
+function setupDragAndDrop() {
+  const browserPanel = document.getElementById('browserPanel');
+
+  browserPanel.addEventListener('dragover', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    browserPanel.classList.add('drag-over');
+  });
+
+  browserPanel.addEventListener('dragleave', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.target === browserPanel) {
+      browserPanel.classList.remove('drag-over');
+    }
+  });
+
+  browserPanel.addEventListener('drop', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    browserPanel.classList.remove('drag-over');
+
+    if (!state.connected) {
+      toast('Please connect to a bucket first', 'warning');
+      return;
+    }
+
+    const files = e.dataTransfer.files;
+    if (files.length > 0) {
+      uploadFiles(files);
+    }
+  });
+}
+
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', setupDragAndDrop);
+} else {
+  setupDragAndDrop();
+}
+</script>
+</body>
+</html>
